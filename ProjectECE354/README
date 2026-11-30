@@ -23,3 +23,14 @@ A Java application that allows students to create quizzes, take quizzes, and rev
   4. Teacher control over feedback
 - Implemented grading and quiz taking
 - Tested the application in IntelliJ IDEA.
+
+## Week 3 (v0.3)
+- Added
+  1. Sign-up, login, and logout for Student and Teacher accounts
+  2. Local storage for quizzes, courses, and student results
+  3. Duplicate quiz title checks
+  4. Course creation, join codes, and course deletion for teachers
+  5. Quiz due dates and the ability to add quizzes to courses
+  6. Options for students to join or leave courses and save quizzes to My Quizzes
+- Implemented saving the latest attempt for each quiz across restarts.
+- Tested the application in IntelliJ IDEA.
