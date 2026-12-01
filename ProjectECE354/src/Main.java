@@ -30,6 +30,7 @@ public class Main extends Application {
     private final Label count = new Label("My quizzes: 0");
     private boolean dirty;
     private boolean takingQuiz;
+    private QuizResult pendingResult;
     private final Map<String, User> resultOwners = new HashMap<>();
     private final AccountStorage accounts = new AccountStorage();
     private final List<User> previousProfiles = List.of(
@@ -554,16 +555,9 @@ public class Main extends Application {
             }
             try {
                 QuizResult result = new QuizGrader().grade(quiz, activeUser, submitted);
-                List<QuizResult> updatedResults = allResults();
-                updatedResults.removeIf(previous -> previous.getQuiz() == quiz
-                        && previous.getStudent().getUserId().equals(activeUser.getUserId()));
-                updatedResults.add(result);
-                persistLibrary(savedQuizzes, keptQuizzes, updatedResults);
-                resultFolder().saveResult(result);
+                pendingResult = result;
                 takingQuiz = false;
                 showResult(result);
-            } catch (IOException ex) {
-                error.setText("Unable to save result. " + storageErrorDetail(ex));
             } catch (IllegalArgumentException ex) {
                 error.setText(ex.getMessage());
             }
@@ -579,6 +573,20 @@ public class Main extends Application {
         root.setCenter(scroll);
         root.setBottom(footer);
         window.setTitle("Quiz Maker - Take quiz");
+    }
+
+    private void savePendingAttempt(QuizResult result) throws IOException {
+        if (result == null || result != pendingResult || activeUser == null
+                || !result.getStudent().getUserId().equals(activeUser.getUserId()))
+            throw new IllegalArgumentException("This attempt cannot be saved by this user.");
+        List<QuizResult> updated = allResults();
+        updated.removeIf(previous -> previous.getQuiz() == result.getQuiz()
+                && previous.getStudent().getUserId().equals(activeUser.getUserId()));
+        updated.add(result);
+        // Only replace the in-memory result after the disk save succeeds.
+        persistLibrary(savedQuizzes, keptQuizzes, updated);
+        resultFolder().saveResult(result);
+        pendingResult = null;
     }
 
     private Folder resultFolder() {
@@ -608,7 +616,7 @@ public class Main extends Application {
         if (!"student".equals(activeUser.getRole())) {
             content.getChildren().add(new Label("Saved attempts are available to student profiles."));
         } else if (results.isEmpty()) {
-            content.getChildren().add(new Label("No saved results yet. Complete a quiz to save your first result."));
+            content.getChildren().add(new Label("No saved results yet. Complete a quiz and click Save attempt."));
         }
         for (QuizResult result : results) {
             Label quizTitle = new Label(result.getQuiz().getTitle());
@@ -623,7 +631,7 @@ public class Main extends Application {
             card.setStyle("-fx-background-color: white; -fx-background-radius: 12;");
             content.getChildren().add(card);
         }
-        Label note = new Label("Your latest submitted attempt for each quiz is saved locally.");
+        Label note = new Label("Your latest saved attempt for each quiz is stored locally.");
         note.setWrapText(true);
         content.getChildren().add(note);
         ScrollPane scroll = new ScrollPane(content);
@@ -634,7 +642,8 @@ public class Main extends Application {
     }
 
     private void showResult(QuizResult result) {
-        if (!resultFolder().getResults(activeUser).contains(result)) {
+        if (activeUser == null || !result.getStudent().getUserId().equals(activeUser.getUserId())
+                || (result != pendingResult && !resultFolder().getResults(activeUser).contains(result))) {
             showMyResults();
             return;
         }
@@ -646,15 +655,30 @@ public class Main extends Application {
         score.setStyle("-fx-font-size: 26px; -fx-text-fill: #176b5c;");
         Label percentage = new Label(String.format(java.util.Locale.US, "%.1f%%", result.getPercentage()));
         Button back = new Button("Back to My quizzes");
-        back.setOnAction(e -> showQuizzes(""));
+        back.setOnAction(e -> { if (confirmDiscard()) showQuizzes(""); });
         Button retry = new Button("Try again");
-        retry.setOnAction(e -> showAttempt(result.getQuiz()));
+        retry.setOnAction(e -> { if (confirmDiscard()) showAttempt(result.getQuiz()); });
         retry.setDisable(!savedQuizzes.contains(result.getQuiz()) || !canAccessQuiz(result.getQuiz()));
         Button results = new Button("My Results");
-        results.setOnAction(e -> showMyResults());
-        Label note = new Label("Saved to My Results. A new submission replaces your previous result for this quiz.");
+        results.setOnAction(e -> { if (confirmDiscard()) showMyResults(); });
+        Label note = new Label(result == pendingResult
+                ? "Not saved yet. Save attempt keeps this result and replaces your previous saved attempt for this quiz."
+                : "Saved to My Results.");
         note.setWrapText(true);
-        HBox actions = new HBox(12, back, retry, results);
+        Button saveAttempt = new Button("Save attempt");
+        saveAttempt.setDisable(result != pendingResult);
+        saveAttempt.setOnAction(e -> {
+            try {
+                savePendingAttempt(result);
+                note.setText("Saved to My Results. Your latest saved attempt is kept for this quiz.");
+                note.setStyle("-fx-text-fill: #176b5c;");
+                saveAttempt.setDisable(true);
+            } catch (IOException | IllegalArgumentException ex) {
+                note.setText("Unable to save attempt. " + ex.getMessage() + " You can retry saving.");
+                note.setStyle("-fx-text-fill: #a52a2a;");
+            }
+        });
+        HBox actions = new HBox(12, saveAttempt, back, retry, results);
         VBox content = new VBox(20, heading, quizTitle, score, percentage, note, actions);
         ScrollPane scroll = new ScrollPane(content);
         boolean quizAvailableForReview = !savedQuizzes.contains(result.getQuiz()) || canAccessQuiz(result.getQuiz());
@@ -930,6 +954,11 @@ public class Main extends Application {
     }
 
     private boolean confirmDiscard() {
+        if (pendingResult != null) {
+            if (!confirmAction("Unsaved result", "Leave without saving this attempt? Your previous saved result will remain."))
+                return false;
+            pendingResult = null;
+        }
         if (!dirty && !takingQuiz) return true;
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION,
                 takingQuiz ? "Leave this attempt? Your answers will be discarded."
