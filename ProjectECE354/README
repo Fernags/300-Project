@@ -34,3 +34,11 @@ A Java application that allows students to create quizzes, take quizzes, and rev
   6. Options for students to join or leave courses and save quizzes to My Quizzes
 - Implemented saving the latest attempt for each quiz across restarts.
 - Tested the application in IntelliJ IDEA.
+
+## Week 4 (v0.4)
+- Added
+  1. Save attempt button for completed quizzes
+  2. Confirmation before leaving an unsaved result
+  3. A limit of 100 answer choices per question
+- Preserved previous saved results when a new attempt is discarded.
+

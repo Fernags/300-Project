@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 public class QuizStorage {
+    public static final int MAX_CHOICES = 100;
     private static final int SAVED_LIST_MARKER = 1;
 
     public record Library(List<Quiz> quizzes, Map<String, Set<Quiz>> keptQuizzes, List<QuizResult> results, List<Course> courses) {}
@@ -65,6 +66,22 @@ public class QuizStorage {
         } finally {
             Files.deleteIfExists(temp);
         }
+    }
+
+    // Saving a submitted attempt is explicit; update memory only after disk succeeds.
+    public void saveAttempt(List<Quiz> quizzes, Map<String, Set<Quiz>> kept,
+                            List<QuizResult> existing, List<Course> courses,
+                            Folder folder, User actor, QuizResult result) throws IOException {
+        if (actor == null || result == null || !"student".equals(actor.getRole())
+                || !actor.getUserId().equals(result.getStudent().getUserId())
+                || !folder.isOwnedBy(actor))
+            throw new IllegalArgumentException("This attempt cannot be saved by this user.");
+        List<QuizResult> updated = new ArrayList<>(existing);
+        updated.removeIf(previous -> previous.getQuiz() == result.getQuiz()
+                && previous.getStudent().getUserId().equals(actor.getUserId()));
+        updated.add(result);
+        saveLibrary(quizzes, kept, updated, courses);
+        folder.saveResult(result);
     }
 
     public List<Quiz> loadQuizzes() throws IOException {
@@ -149,6 +166,8 @@ public class QuizStorage {
             out.writeUTF(question.getQuestionText());
 
             String[] choices = question.getChoices();
+            if (choices.length > MAX_CHOICES)
+                throw new IOException("A question cannot have more than " + MAX_CHOICES + " choices.");
             out.writeInt(choices.length);
             for (String choice : choices) {
                 out.writeUTF(choice);
@@ -170,7 +189,7 @@ public class QuizStorage {
         int questionCount = readCount(in, 10000);
         for (int j = 0; j < questionCount; j++) {
             String text = in.readUTF();
-            int choiceCount = readCount(in, 100);
+            int choiceCount = readCount(in, MAX_CHOICES);
             String[] choices = new String[choiceCount];
 
             for (int k = 0; k < choiceCount; k++) {

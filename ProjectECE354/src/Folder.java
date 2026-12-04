@@ -31,6 +31,8 @@ public class Folder {
         return List.copyOf(results);
     }
 
+    public boolean isOwnedBy(User user) { return belongsTo(user); }
+
     private boolean belongsTo(User user) {
         return owner != null && user != null && "student".equals(user.getRole())
                 && owner.getUserId().equals(user.getUserId());
